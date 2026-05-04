@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Asistente de visión artificial para adultos mayores con discapacidad visual" />
+    <title>VisionVoz | Asistente para Adultos Mayores</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'hc-bg': '#000000',
+                        'hc-yellow': '#FFD60A',
+                        'hc-white': '#FFFFFF',
+                        'hc-accent': '#FF9F0A'
+                    },
+                    fontFamily: {
+                        'display': ['Atkinson Hyperlegible', 'Verdana', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+
+    <style>
+        html, body { -webkit-tap-highlight-color: transparent; }
+        body {
+            font-family: 'Atkinson Hyperlegible', Verdana, sans-serif;
+            letter-spacing: 0.02em;
+        }
+        *:focus-visible {
+            outline: 6px solid #FFD60A;
+            outline-offset: 4px;
+            border-radius: 8px;
+        }
+        .btn-press:active { transform: scale(0.97); }
+
+        @keyframes scanPulse {
+            0%   { box-shadow: 0 0 0 0 rgba(255, 214, 10, 0.9); }
+            70%  { box-shadow: 0 0 0 40px rgba(255, 214, 10, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(255, 214, 10, 0); }
+        }
+        .scanning { animation: scanPulse 1.4s infinite; }
+
+        @keyframes scanLine {
+            0%   { top: 0%; }
+            50%  { top: 100%; }
+            100% { top: 0%; }
+        }
+        .scan-line {
+            position: absolute; left: 0; right: 0; height: 6px;
+            background: linear-gradient(90deg, transparent, #FFD60A, transparent);
+            animation: scanLine 1.6s ease-in-out infinite;
+            box-shadow: 0 0 20px #FFD60A;
+        }
+
+        @keyframes micPulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.15); }
+        }
+        .mic-listening { animation: micPulse 1s infinite; }
+
+        .sr-only {
+            position: absolute; width: 1px; height: 1px; padding: 0;
+            margin: -1px; overflow: hidden; clip: rect(0,0,0,0);
+            white-space: nowrap; border: 0;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .scanning, .mic-listening, .scan-line { animation: none !important; }
+        }
+    </style>
+</head>
+<body class="bg-hc-bg text-hc-white min-h-screen flex flex-col">
+
+    <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:bg-hc-yellow focus:text-black focus:px-4 focus:py-2 focus:font-bold focus:z-50">
+        Saltar al contenido
+    </a>
+
+    <header class="bg-black border-b-4 border-hc-yellow px-4 py-5 sticky top-0 z-40">
+        <div class="max-w-3xl mx-auto flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <span aria-hidden="true" class="text-4xl">👁️</span>
+                <div>
+                    <h1 class="text-2xl sm:text-3xl font-bold text-hc-yellow leading-none">VisionVoz</h1>
+                    <p class="text-sm sm:text-base text-hc-white/80">Tu asistente de visión</p>
+                </div>
+            </div>
+            <button id="btnContrast"
+                    class="btn-press bg-hc-yellow text-black font-bold px-4 py-3 text-base rounded-xl border-4 border-hc-yellow hover:bg-yellow-300"
+                    aria-label="Cambiar tamaño de texto">
+                A+
+            </button>
+        </div>
+    </header>
+
+    <main id="main" class="flex-1 max-w-3xl w-full mx-auto px-4 py-6 sm:py-10 flex flex-col gap-6">
+
+        <div id="fileWarning"
+             class="hidden bg-red-900 border-4 border-red-400 rounded-2xl p-4 text-hc-white"
+             role="alert">
+            <p class="font-bold text-lg text-red-300 mb-1">⚠ Reconocimiento de voz no disponible</p>
+            <p class="text-base leading-snug">
+                Abriste el archivo con doble clic (<code class="bg-black/40 px-1">file://</code>).
+                Para que funcione el micrófono, ejecuta <code class="bg-black/40 px-1">serve.bat</code>
+                y abre <code class="bg-black/40 px-1">http://localhost:8000</code>.
+                El botón ESCANEAR sí funciona sin servidor.
+            </p>
+        </div>
+
+        <section aria-labelledby="welcome" class="text-center">
+            <h2 id="welcome" class="text-3xl sm:text-4xl font-bold text-hc-yellow mb-3">
+                Hola, ¿qué necesita ver hoy?
+            </h2>
+            <p class="text-lg sm:text-xl text-hc-white">
+                Presione el botón grande para escanear un objeto.
+            </p>
+        </section>
+
+        <section aria-labelledby="cameraSection" class="flex flex-col items-center gap-6">
+            <h3 id="cameraSection" class="sr-only">Cámara de visión artificial</h3>
+
+            <div id="cameraView"
+                 class="relative w-full max-w-md aspect-square bg-zinc-900 border-8 border-hc-yellow rounded-3xl overflow-hidden flex items-center justify-center"
+                 role="img"
+                 aria-label="Vista previa de cámara">
+                <div id="cameraIdle" class="text-center px-4">
+                    <div class="text-8xl mb-3" aria-hidden="true">📷</div>
+                    <p class="text-xl text-hc-white/80">Cámara lista</p>
+                </div>
+                <div id="cameraScanning" class="hidden absolute inset-0 bg-black/40 flex items-center justify-center">
+                    <div class="scan-line"></div>
+                    <div class="text-center px-4 z-10">
+                        <div class="text-8xl mb-3 animate-pulse" aria-hidden="true">🔍</div>
+                        <p class="text-2xl font-bold text-hc-yellow">Escaneando...</p>
+                    </div>
+                </div>
+            </div>
+
+            <button id="btnScan"
+                    class="btn-press w-full max-w-md bg-hc-yellow text-black font-bold text-3xl sm:text-4xl py-8 sm:py-10 rounded-3xl border-8 border-hc-yellow hover:bg-yellow-300 disabled:opacity-50"
+                    aria-label="Escanear objeto con la cámara">
+                <span aria-hidden="true">📸</span> ESCANEAR
+            </button>
+        </section>
+
+        <section aria-labelledby="resultSection" aria-live="polite" aria-atomic="true">
+            <h3 id="resultSection" class="sr-only">Resultado del escaneo</h3>
+            <div id="resultBox"
+                 class="bg-zinc-900 border-4 border-hc-white rounded-3xl p-5 sm:p-6 min-h-[140px]">
+                <p id="resultText" class="text-xl sm:text-2xl text-hc-white leading-relaxed">
+                    Aquí aparecerá lo que la cámara detecte.
+                </p>
+            </div>
+        </section>
+
+        <section aria-labelledby="actionsSection" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <h3 id="actionsSection" class="sr-only">Acciones disponibles</h3>
+
+            <button id="btnVoice"
+                    class="btn-press bg-black text-hc-yellow font-bold text-2xl py-6 rounded-3xl border-8 border-hc-yellow hover:bg-zinc-900 flex items-center justify-center gap-3"
+                    aria-label="Activar comandos de voz. Diga ayuda para instrucciones.">
+                <span id="micIcon" aria-hidden="true" class="text-4xl">🎤</span>
+                <span id="voiceLabel">VOZ</span>
+            </button>
+
+            <button id="btnHelp"
+                    class="btn-press bg-black text-hc-white font-bold text-2xl py-6 rounded-3xl border-8 border-hc-white hover:bg-zinc-900 flex items-center justify-center gap-3"
+                    aria-label="Escuchar instrucciones de ayuda">
+                <span aria-hidden="true" class="text-4xl">❓</span>
+                <span>AYUDA</span>
+            </button>
+
+            <button id="btnRepeat"
+                    class="btn-press bg-black text-hc-white font-bold text-2xl py-6 rounded-3xl border-8 border-hc-white hover:bg-zinc-900 flex items-center justify-center gap-3 sm:col-span-1"
+                    aria-label="Repetir el último mensaje">
+                <span aria-hidden="true" class="text-4xl">🔁</span>
+                <span>REPETIR</span>
+            </button>
+
+            <button id="btnStop"
+                    class="btn-press bg-black text-red-400 font-bold text-2xl py-6 rounded-3xl border-8 border-red-400 hover:bg-zinc-900 flex items-center justify-center gap-3"
+                    aria-label="Detener la voz">
+                <span aria-hidden="true" class="text-4xl">⏹️</span>
+                <span>PARAR</span>
+            </button>
+        </section>
+
+        <section id="voiceFallback"
+                 aria-labelledby="voiceFallbackTitle"
+                 class="hidden bg-zinc-900 border-4 border-hc-accent rounded-3xl p-4">
+            <h3 id="voiceFallbackTitle" class="text-2xl font-bold text-hc-yellow mb-2">
+                Modo demostración de voz
+            </h3>
+            <p class="text-lg text-hc-white mb-4">
+                Edge no pudo conectarse al servicio de reconocimiento. Para tu presentación,
+                usa estos botones para simular lo que pasaría al decir el comando.
+            </p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button id="btnDemoHelp"
+                        class="btn-press bg-hc-accent text-black font-bold text-xl py-5 rounded-2xl border-4 border-hc-yellow"
+                        aria-label="Simular que el usuario dijo ayuda">
+                    Dije: AYUDA
+                </button>
+                <button id="btnDemoScan"
+                        class="btn-press bg-hc-yellow text-black font-bold text-xl py-5 rounded-2xl border-4 border-hc-yellow"
+                        aria-label="Simular que el usuario dijo escanear">
+                    Dije: ESCANEAR
+                </button>
+            </div>
+        </section>
+
+        <section aria-labelledby="statusSection">
+            <h3 id="statusSection" class="sr-only">Estado del sistema</h3>
+            <div id="statusBox"
+                 class="bg-zinc-900 border-2 border-hc-yellow/50 rounded-2xl px-4 py-3 text-center"
+                 role="status"
+                 aria-live="polite">
+                <p id="statusText" class="text-base sm:text-lg text-hc-yellow">
+                    Listo. Presione ESCANEAR o VOZ para comenzar.
+                </p>
+            </div>
+        </section>
+    </main>
+
+    <footer class="bg-black border-t-4 border-hc-yellow px-4 py-4 mt-auto">
+        <p class="text-center text-sm sm:text-base text-hc-white/70 max-w-3xl mx-auto">
+            Prototipo PIA · Inclusión de Adultos Mayores con Discapacidad Visual
+        </p>
+    </footer>
+
+    <script>
+    (function () {
+        'use strict';
+
+        const $ = (id) => document.getElementById(id);
+        const cameraIdle      = $('cameraIdle');
+        const cameraScanning  = $('cameraScanning');
+        const btnScan         = $('btnScan');
+        const btnVoice        = $('btnVoice');
+        const btnHelp         = $('btnHelp');
+        const btnRepeat       = $('btnRepeat');
+        const btnStop         = $('btnStop');
+        const btnContrast     = $('btnContrast');
+        const btnDemoHelp     = $('btnDemoHelp');
+        const btnDemoScan     = $('btnDemoScan');
+        const voiceFallback   = $('voiceFallback');
+        const resultText      = $('resultText');
+        const statusText      = $('statusText');
+        const voiceLabel      = $('voiceLabel');
+        const micIcon         = $('micIcon');
+
+        const MEDICINE_MESSAGE = 'Objeto detectado: Frasco de medicina. Paracetamol 500 miligramos. Tome una tableta cada 8 horas.';
+        const HELP_MESSAGE = 'Bienvenido a Visión Voz. ' +
+            'Para escanear un objeto, presione el botón grande amarillo en el centro de la pantalla. ' +
+            'Para usar comandos de voz, presione el botón VOZ y diga: escanear, repetir, parar o ayuda. ' +
+            'Para detener el audio en cualquier momento, presione el botón PARAR.';
+
+        let lastSpoken = HELP_MESSAGE;
+        let isScanning = false;
+        let isListening = false;
+        let recognition = null;
+        let recognitionLangIndex = 0;
+        let retryingRecognition = false;
+        let preferredVoice = null;
+
+        const RECOGNITION_LANGS = ['es-ES', 'es-MX', 'es-US'];
+
+        const synth = window.speechSynthesis;
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+        function setStatus(msg) {
+            statusText.textContent = msg;
+        }
+
+        function pickSpanishVoice() {
+            if (!synth) return null;
+            const voices = synth.getVoices();
+            if (!voices.length) return null;
+            return voices.find(v => /es[-_]MX/i.test(v.lang)) ||
+                   voices.find(v => /es[-_]ES/i.test(v.lang)) ||
+                   voices.find(v => /^es/i.test(v.lang)) ||
+                   voices[0];
+        }
+
+        if (synth) {
+            synth.onvoiceschanged = () => { preferredVoice = pickSpanishVoice(); };
+            preferredVoice = pickSpanishVoice();
+        }
+
+        function speak(text, opts = {}) {
+            if (!synth) {
+                setStatus('Su navegador no soporta síntesis de voz.');
+                return;
+            }
+            synth.cancel();
+            const u = new SpeechSynthesisUtterance(text);
+            u.lang = 'es-MX';
+            u.rate = opts.rate ?? 0.95;
+            u.pitch = opts.pitch ?? 1.0;
+            u.volume = 1.0;
+            if (preferredVoice) u.voice = preferredVoice;
+            u.onstart = () => setStatus('Hablando...');
+            u.onend   = () => setStatus('Listo.');
+            u.onerror = () => setStatus('Error al reproducir audio.');
+            lastSpoken = text;
+            synth.speak(u);
+        }
+
+        function showResult(text) {
+            resultText.textContent = text;
+        }
+
+        function startScan() {
+            if (isScanning) return;
+            isScanning = true;
+            btnScan.disabled = true;
+            btnScan.classList.add('scanning');
+            cameraIdle.classList.add('hidden');
+            cameraScanning.classList.remove('hidden');
+            setStatus('Escaneando objeto...');
+            showResult('Analizando imagen, por favor espere...');
+
+            speak('Escaneando objeto. Un momento por favor.', { rate: 1.0 });
+
+            setTimeout(() => {
+                isScanning = false;
+                btnScan.disabled = false;
+                btnScan.classList.remove('scanning');
+                cameraScanning.classList.add('hidden');
+                cameraIdle.classList.remove('hidden');
+                showResult(MEDICINE_MESSAGE);
+                speak(MEDICINE_MESSAGE);
+            }, 2600);
+        }
+
+        function speakHelp() {
+            showResult(HELP_MESSAGE);
+            speak(HELP_MESSAGE, { rate: 0.9 });
+        }
+
+        function repeatLast() {
+            speak(lastSpoken);
+        }
+
+        function stopSpeech() {
+            if (synth) synth.cancel();
+            setStatus('Audio detenido.');
+        }
+
+        function showVoiceFallback() {
+            if (voiceFallback) voiceFallback.classList.remove('hidden');
+        }
+
+        function setListeningUI(listening) {
+            isListening = listening;
+            if (listening) {
+                btnVoice.classList.add('mic-listening', 'bg-hc-yellow', 'text-black');
+                btnVoice.classList.remove('bg-black', 'text-hc-yellow');
+                voiceLabel.textContent = 'ESCUCHANDO';
+                micIcon.textContent = '🔴';
+            } else {
+                btnVoice.classList.remove('mic-listening', 'bg-hc-yellow', 'text-black');
+                btnVoice.classList.add('bg-black', 'text-hc-yellow');
+                voiceLabel.textContent = 'VOZ';
+                micIcon.textContent = '🎤';
+            }
+        }
+
+        function handleVoiceCommand(transcript) {
+            const t = transcript.toLowerCase().trim();
+            setStatus('Escuché: "' + transcript + '"');
+
+            if (/\bayuda\b|ayúdame|instruc/i.test(t)) {
+                speakHelp();
+            } else if (/\bescan|escáner|cámara|detect|qué es esto|qu[eé] es esto\b/i.test(t)) {
+                startScan();
+            } else if (/\brepetir|repite|de nuevo|otra vez\b/i.test(t)) {
+                repeatLast();
+            } else if (/\bparar|detener|silencio|c[aá]llate\b/i.test(t)) {
+                stopSpeech();
+            } else {
+                const msg = 'No entendí el comando. Diga: escanear, ayuda, repetir o parar.';
+                showResult(msg);
+                speak(msg);
+            }
+        }
+
+        function initRecognition() {
+            if (!SpeechRecognition) return null;
+            const rec = new SpeechRecognition();
+            rec.lang = RECOGNITION_LANGS[recognitionLangIndex];
+            rec.continuous = false;
+            rec.interimResults = false;
+            rec.maxAlternatives = 1;
+
+            rec.onstart  = () => {
+                setListeningUI(true);
+                retryingRecognition = false;
+                setStatus('Escuchando... diga un comando. Idioma: ' + rec.lang);
+            };
+            rec.onend    = () => { setListeningUI(false); };
+            rec.onerror  = (e) => {
+                setListeningUI(false);
+                const isFile = location.protocol === 'file:';
+
+                if (e.error === 'network' && !isFile && recognitionLangIndex < RECOGNITION_LANGS.length - 1 && !retryingRecognition) {
+                    retryingRecognition = true;
+                    recognitionLangIndex += 1;
+                    recognition = initRecognition();
+                    setStatus('Reintentando reconocimiento con idioma ' + RECOGNITION_LANGS[recognitionLangIndex] + '...');
+                    setTimeout(() => {
+                        try {
+                            recognition.start();
+                        } catch (_) {
+                            retryingRecognition = false;
+                            showVoiceFallback();
+                        }
+                    }, 700);
+                    return;
+                }
+
+                retryingRecognition = false;
+                const map = {
+                    'not-allowed': 'Permiso de micrófono denegado. Permítalo en el candado del navegador.',
+                    'no-speech':   'No escuché nada. Acerque el micrófono y hable más fuerte.',
+                    'audio-capture': 'No se detectó micrófono. Conecte uno e intente de nuevo.',
+                    'network': isFile
+                        ? 'Error de red. Abra la app desde http://localhost (ejecute serve.bat). No funciona con doble clic.'
+                        : 'Edge no pudo conectarse al servicio de reconocimiento de voz. El prototipo activó el modo demostración.',
+                    'service-not-allowed': 'El servicio de voz no está disponible en Edge. El prototipo activó el modo demostración.',
+                    'aborted': 'Reconocimiento cancelado.'
+                };
+                const msg = map[e.error] || ('Error de reconocimiento: ' + e.error);
+                if (e.error === 'network' || e.error === 'service-not-allowed') showVoiceFallback();
+                showResult(msg);
+                setStatus(msg);
+                speak(msg);
+            };
+            rec.onresult = (e) => {
+                retryingRecognition = false;
+                const transcript = e.results[0][0].transcript;
+                handleVoiceCommand(transcript);
+            };
+            return rec;
+        }
+
+        function toggleVoice() {
+            if (!SpeechRecognition) {
+                const msg = 'Su navegador no soporta reconocimiento de voz. Use los botones de la pantalla.';
+                showResult(msg);
+                speak(msg);
+                return;
+            }
+            if (!recognition) recognition = initRecognition();
+            if (isListening) {
+                try { recognition.stop(); } catch (_) {}
+                return;
+            }
+            try {
+                recognition.start();
+            } catch (err) {
+                setStatus('No se pudo iniciar el micrófono.');
+            }
+        }
+
+        let bigText = false;
+        function toggleBigText() {
+            bigText = !bigText;
+            document.documentElement.style.fontSize = bigText ? '120%' : '100%';
+            btnContrast.textContent = bigText ? 'A-' : 'A+';
+            setStatus(bigText ? 'Texto agrandado.' : 'Texto normal.');
+        }
+
+        btnScan.addEventListener('click', startScan);
+        btnHelp.addEventListener('click', speakHelp);
+        btnRepeat.addEventListener('click', repeatLast);
+        btnStop.addEventListener('click', stopSpeech);
+        btnVoice.addEventListener('click', toggleVoice);
+        btnContrast.addEventListener('click', toggleBigText);
+        btnDemoHelp.addEventListener('click', () => handleVoiceCommand('Ayuda'));
+        btnDemoScan.addEventListener('click', () => handleVoiceCommand('Escanear'));
+
+        document.addEventListener('keydown', (e) => {
+            if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+            if (e.code === 'Space')      { e.preventDefault(); startScan(); }
+            else if (e.key === 'h' || e.key === 'H') speakHelp();
+            else if (e.key === 'r' || e.key === 'R') repeatLast();
+            else if (e.key === 's' || e.key === 'S') stopSpeech();
+            else if (e.key === 'v' || e.key === 'V') toggleVoice();
+        });
+
+        window.addEventListener('load', () => {
+            setTimeout(() => {
+                preferredVoice = pickSpanishVoice();
+                speak('Bienvenido a Visión Voz. Presione el botón amarillo grande para escanear, o presione voz y diga ayuda.', { rate: 0.95 });
+            }, 600);
+        });
+
+        if (!SpeechRecognition) {
+            btnVoice.setAttribute('aria-label', 'Reconocimiento de voz no disponible en este navegador');
+        }
+
+        if (location.protocol === 'file:') {
+            const warn = document.getElementById('fileWarning');
+            if (warn) warn.classList.remove('hidden');
+            btnVoice.setAttribute('aria-label',
+                'Reconocimiento de voz requiere abrir desde localhost. Ejecute serve.bat.');
+        }
+    })();
+    </script>
+</body>
+</html>
